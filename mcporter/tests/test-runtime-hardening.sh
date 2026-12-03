@@ -13,13 +13,11 @@ grep -q 'mv "$SHA_TMP" "$SHA_FILE"' mcporter/scripts/install-runtime.sh
 bash mcporter/tests/test_inventory_provenance.sh >/dev/null
 # Build-contract changes must invalidate archives/caches produced by the earlier npm-install bundle.
 . mcporter/runtime/versions.env
-case "$RUNTIME_BUNDLE" in
-*-v2) ;;
-*)
+revision=${RUNTIME_BUNDLE##*-v}
+if [[ ! "$revision" =~ ^[1-9][0-9]*$ ]] || ((revision < 2)); then
 	echo "FAIL: runtime bundle revision must invalidate pre-lockfile v1 artifacts" >&2
 	exit 1
-	;;
-esac
+fi
 echo PASS
 # Acceptance must not independently read the archive/checksum publication pair.
 # ensure-runtime.sh is the coordinated reader and owns publication locking.
