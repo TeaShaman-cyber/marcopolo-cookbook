@@ -3,7 +3,7 @@ set -eu
 
 DEST=${THESEUS_DEV_BIN:-/workspace/.local/theseus-dev/bin}
 MICRO_VERSION=2.0.15
-RUFF_VERSION=0.16.6
+RUFF_VERSION=0.17.6
 SHELLCHECK_VERSION=0.11.0
 SHFMT_VERSION=3.14.0
 
@@ -36,20 +36,27 @@ case ${1:-} in
 	check_versions
 	exit 0
 	;;
---install | '')
+--install | --ruff-only | '')
 	;;
 *)
-	fail "usage: $0 [--install|--check]"
+	fail "usage: $0 [--install|--check|--ruff-only]"
 	;;
 esac
 
 [ "$(uname -s)" = Linux ] || fail "only Linux is supported by this bootstrap"
 [ "$(uname -m)" = x86_64 ] || fail "only Linux x86_64 is supported by this bootstrap"
 
+if [ "${1:-}" = --ruff-only ] && [ -x "$DEST/ruff" ] &&
+	[ "$("$DEST/ruff" --version)" = "ruff $RUFF_VERSION" ]; then
+	printf 'ruff %s\n' "$RUFF_VERSION"
+	exit 0
+fi
+
 mkdir -p "$DEST"
 umask 077
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/theseus-dev-bootstrap.XXXXXX")
-trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+RUFF_STAGE=
+trap 'rm -rf "$TMP"; if [ -n "$RUFF_STAGE" ]; then rm -f "$RUFF_STAGE"; fi' EXIT HUP INT TERM
 
 download() {
 	url=$1
@@ -59,6 +66,26 @@ download() {
 	printf '%s  %s\n' "$digest" "$target" | sha256sum -c -
 }
 
+install_ruff() {
+	download \
+		"https://github.com/astral-sh/ruff/releases/download/${RUFF_VERSION}/ruff-x86_64-unknown-linux-gnu.tar.gz" \
+		94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3 \
+		"$TMP/ruff.tgz"
+	tar -xzf "$TMP/ruff.tgz" -C "$TMP"
+	candidate="$TMP/ruff-x86_64-unknown-linux-gnu/ruff"
+	[ "$("$candidate" --version)" = "ruff $RUFF_VERSION" ] || fail "unexpected downloaded Ruff version"
+	RUFF_STAGE=$(mktemp "$DEST/.ruff.XXXXXX")
+	install -m 0755 "$candidate" "$RUFF_STAGE"
+	mv -f "$RUFF_STAGE" "$DEST/ruff"
+	RUFF_STAGE=
+}
+
+if [ "${1:-}" = --ruff-only ]; then
+	install_ruff
+	"$DEST/ruff" --version
+	exit 0
+fi
+
 download \
 	"https://github.com/micro-editor/micro/releases/download/v${MICRO_VERSION}/micro-${MICRO_VERSION}-linux64-static.tar.gz" \
 	267d238eac1e26ed053d13d4d48bd421b87f9eb538b604f0b2f74a85598b6cc2 \
@@ -66,12 +93,7 @@ download \
 tar -xzf "$TMP/micro.tgz" -C "$TMP"
 cp "$TMP/micro-${MICRO_VERSION}/micro" "$DEST/micro"
 
-download \
-	"https://github.com/astral-sh/ruff/releases/download/${RUFF_VERSION}/ruff-x86_64-unknown-linux-gnu.tar.gz" \
-	0696335ef16615d8c7445ad438750eb0f55b3da6f153df21265a7c6d5750254f \
-	"$TMP/ruff.tgz"
-tar -xzf "$TMP/ruff.tgz" -C "$TMP"
-cp "$TMP/ruff-x86_64-unknown-linux-gnu/ruff" "$DEST/ruff"
+install_ruff
 
 download \
 	"https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz" \

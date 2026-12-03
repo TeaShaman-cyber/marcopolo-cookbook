@@ -19,7 +19,7 @@ class DevQualityGateContractTest(unittest.TestCase):
         self.assertTrue(text.startswith("#!/bin/sh\n"))
         for marker in (
             "MICRO_VERSION=2.0.15",
-            "RUFF_VERSION=0.16.6",
+            "RUFF_VERSION=0.17.6",
             "SHELLCHECK_VERSION=0.11.0",
             "SHFMT_VERSION=3.14.0",
             "sha256sum -c -",
@@ -28,6 +28,60 @@ class DevQualityGateContractTest(unittest.TestCase):
             self.assertIn(marker, text)
         for forbidden in ("curl | sh", "pip install", "npm install"):
             self.assertNotIn(forbidden, text)
+
+    def test_ruff_only_does_not_download_other_tools_when_current(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bindir = Path(tmp)
+            ruff = bindir / "ruff"
+            ruff.write_text("#!/bin/sh\nprintf 'ruff 0.17.6\\n'\n")
+            ruff.chmod(0o755)
+            env = os.environ.copy()
+            env["THESEUS_DEV_BIN"] = str(bindir)
+            result = subprocess.run(
+                [str(DEV / "bootstrap.sh"), "--ruff-only"],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(list(bindir.iterdir()), [ruff])
+            self.assertIn("ruff 0.17.6", result.stdout)
+
+    def test_ruff_only_preserves_old_binary_on_bad_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bindir = root / "kit"
+            bindir.mkdir()
+            ruff = bindir / "ruff"
+            original = b"#!/bin/sh\nprintf 'ruff 0.16.6\\n'\n"
+            ruff.write_bytes(original)
+            ruff.chmod(0o755)
+            fake_bin = root / "fake"
+            fake_bin.mkdir()
+            curl = fake_bin / "curl"
+            curl.write_text(
+                "#!/bin/sh\n"
+                '[ "$1 $2 $3 $4" = "-fL --retry 2 -o" ] || exit 99\n'
+                'printf "bad archive" > "$5"\n'
+            )
+            curl.chmod(0o755)
+            env = os.environ.copy()
+            env["THESEUS_DEV_BIN"] = str(bindir)
+            env["TMPDIR"] = str(root)
+            env["PATH"] = str(fake_bin) + os.pathsep + env["PATH"]
+            result = subprocess.run(
+                [str(DEV / "bootstrap.sh"), "--ruff-only"],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("FAILED", result.stdout + result.stderr)
+            self.assertEqual(ruff.read_bytes(), original)
+            self.assertEqual(list(bindir.iterdir()), [ruff])
+            self.assertEqual(set(root.iterdir()), {bindir, fake_bin})
 
     def test_check_is_changed_file_low_noise_gate(self):
         text = (DEV / "check").read_text(encoding="utf-8")
@@ -110,7 +164,7 @@ class DevQualityGateContractTest(unittest.TestCase):
             bindir = Path(tmp)
             outputs = {
                 "micro": "Version: 2.0.15\n",
-                "ruff": "ruff 0.16.6\n",
+                "ruff": "ruff 0.17.6\n",
                 "shellcheck": "version: 0.11.0\n",
                 "shfmt": "v3.14.0\n",
             }
@@ -133,7 +187,7 @@ class DevQualityGateContractTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for marker in (
             "micro 2.0.15",
-            "ruff 0.16.6",
+            "ruff 0.17.6",
             "shellcheck 0.11.0",
             "shfmt 3.14.0",
         ):

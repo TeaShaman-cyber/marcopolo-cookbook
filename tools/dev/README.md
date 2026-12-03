@@ -12,7 +12,7 @@ Small MarcoPolo development environment for catching mechanical mistakes before 
   shfmt
 ```
 
-The installed toolset is four standalone executables (about 54 MB in the current Linux x86-64 build). Download archives are staged in `/tmp`, verified against pinned SHA-256 digests, and discarded after installation.
+The installed toolset is four standalone executables. Download archives are staged in `/tmp`, verified against pinned SHA-256 digests, and discarded after installation.
 
 No `node_modules`, Python virtualenv, Docker image, plugin manager, or language-server farm is created.
 
@@ -26,9 +26,18 @@ tools/dev/bootstrap.sh --check
 Pinned versions:
 
 - Micro 2.0.15 static
-- Ruff 0.16.6
+- Ruff 0.17.6
 - ShellCheck 0.11.0
 - shfmt 3.14.0
+
+For a shared installation on exe.dev, use the existing kit and update only Ruff:
+
+```sh
+THESEUS_DEV_BIN="$HOME/.local/theseus-dev/bin" tools/dev/bootstrap.sh --ruff-only
+THESEUS_DEV_BIN="$HOME/.local/theseus-dev/bin" tools/dev/bootstrap.sh --check
+```
+
+The targeted mode returns without downloading when the pinned version is already present. Otherwise it verifies the official archive and version before replacing only Ruff. Existing project-specific locked toolchains are unaffected. For non-login shell calls use the absolute binary path.
 
 ## Edit
 
